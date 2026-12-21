@@ -61,6 +61,11 @@ protected:
 	// timers
 	Timer m_tPowerCheck;
 	Timer m_tWindowRefresh;
+	// Guards OnTimer against re-entrance. sf::Window::pollEvent() pumps ALL
+	// messages of the thread (PeekMessage with a NULL hwnd), so WM_TIMER for
+	// this dialog can be dispatched while we are still inside pollEvent().
+	bool m_bInOnTimer;
+	bool m_bExitPending; // Exit was chosen while OnTimer was running
 
 	// sounds
 	sf::SoundBuffer m_sfsbWarningMessageBuffer;

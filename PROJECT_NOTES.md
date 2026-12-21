@@ -1,0 +1,69 @@
+# BatteryAlarm – project notes
+
+Quick orientation so future work does not need to re-read everything.
+(The Python script `E:\programirane\BatteryAlarm.py` is a separate project; ignore it here.)
+
+## What it does
+Windows tray app (MFC dialog + SFML). Every second it checks
+`GetSystemPowerStatus()`. When the laptop goes from AC to battery it opens an
+SFML window showing `ChagePowerMessage.png` and plays `warning-message-2.wav`.
+The window closes on Esc / its X button, or by itself when AC comes back.
+
+## Layout
+- `BatteryAlarm/` – the Visual Studio project (all real code is here)
+  - `BatteryAlarm.sln`, `BatteryAlarm.vcxproj` – VS2015 (toolset **v140**), Win32 only,
+    MFC as shared DLL, MultiByte charset. `.dsp/.dsw/.clw` are leftover VC6 files.
+  - `BatteryAlarm.cpp/.h` – `CWinApp`; just runs the dialog modally (`DoModal`).
+  - `BatteryAlarmDlg.cpp/.h` – **all logic** (`CBatteryAlarmDlg`):
+    - `OnInitDialog` – registers power-scheme notification, starts timers, loads sound + texture.
+    - `OnTimer` – timer 42 (1000 ms): power check, opens warning window + plays sound;
+      every tick (also timer 1, 15 ms): polls the SFML window and closes it when needed.
+    - `OnPowerBroadcast` – `WM_POWERBROADCAST`; shows a MessageBox on AC->battery
+      (registered only for `GUID_POWERSCHEME_PERSONALITY`).
+    - `OnMinimize` (button `IDC_MINIMIZE`) – adds tray icon, loads `IDR_MENU1`, hides dialog.
+    - `OnTrayNotify` – left click = MessageBox with power status, right click = tray menu.
+    - `OnExit` (`IDM_EXIT`) – kills timers, closes SFML window, removes tray icon, `DestroyWindow`.
+    - `OnMenu1` – placeholder.
+  - `Timer.h` – tiny `{id, duration}` struct.
+  - `BatteryAlarm.rc`, `resource.h`, `res/` – dialog, menu, icons.
+  - Runtime files loaded by **relative path** (must be in the working directory):
+    `warning-message-2.wav`, `ChagePowerMessage.png`, SFML DLLs (`sfml-*-2.dll`,
+    `sfml-*-d-2.dll` for Debug), `openal32.dll`.
+- `images/`, `errors/` (screenshots of SFML/VS config), `nppBackup/`, `TODO.txt` – non-code.
+
+## Build
+- SFML **2.3.2** vc14 32-bit, hard-coded in the vcxproj:
+  `E:\Programs\SFML-2.3.2-windows-vc14-32-bit\SFML-2.3.2\{include,lib}`
+  (`E:` is a `subst` of `C:\E Drive`). SFML 2.3.2 sources: `E:\Programs\SFML-2.3.2-sources`.
+- Debug links `sfml-*-d.lib`, Release links `sfml-*.lib`.
+- Output goes to `BatteryAlarm\Debug\` / `BatteryAlarm\Release\` (git-ignored, deleted in
+  the Dec 2026 cleanup). Copy the DLLs, wav and png next to the exe, or run with that folder as CWD.
+- The machine has VS 2022 Community (v143) **without the MFC component**, so the project cannot
+  be built until "C++ MFC for latest build tools (x86 & x64)" is installed (and v140 installed or
+  the project retargeted to v143; SFML vc14 binaries are ABI-compatible with v141–v143).
+
+## Known pitfalls / history
+- **Crash after running for some time (fixed Dec 2026).** Windows log (Dec 19 2026) showed
+  `0xc0000005` in `sfml-window-d-2.dll` +0x9ed5 (debug STL `_Adopt` on a freed `std::deque`),
+  ~12 s after unplugging AC, while the warning window was open. Cause:
+  `sf::Window::pollEvent()` -> `WindowImplWin32::processEvents()` runs
+  `PeekMessageW(NULL, ...)` + `DispatchMessageW` for **all** thread messages, so the dialog's
+  `WM_TIMER` was dispatched inside `pollEvent()`. The nested `OnTimer` called
+  `m_sfwChangePowerMessage.close()` (deletes the `WindowImpl`), and the outer `popEvent()` then
+  used the freed object. Fix: `m_bInOnTimer` re-entrance guard in `OnTimer`; `OnExit` is deferred
+  (`m_bExitPending`) if chosen while `OnTimer` runs. Rule: never call SFML window functions
+  from handlers that can be reached from inside another SFML call without such a guard.
+- Was `if (nIDEvent = m_tWindowRefresh.id)` (assignment). Behaviour kept (block runs every tick),
+  now written explicitly.
+- Release config linked `sfml-window-d.lib` (debug) with release libs -> mixed debug/release
+  SFML + CRT in one process. Fixed to `sfml-window.lib`.
+- MessageBox calls inside `OnTimer`/`OnPowerBroadcast` start nested modal loops; timers keep
+  firing inside them (now harmless for `OnTimer` thanks to the guard).
+- `OnMinimize` calls `m_menu.LoadMenu` and `NIM_ADD` each time; there is no "restore from
+  tray" path, so it is only meant to be pressed once.
+- Tray tooltip is "My Icon" and `IDM_MENU1` is a placeholder (from the TrayMin sample it was based on).
+
+## Testing the crash fix
+Build Debug, run from a folder with the DLLs/wav/png, minimise to tray, unplug AC: the
+window must appear and play the sound. Close it with Esc or X, and also by re-plugging AC;
+repeat several times (and after sleep/resume). Before the fix, closing it could crash.

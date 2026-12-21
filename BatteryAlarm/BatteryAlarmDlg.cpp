@@ -63,8 +63,11 @@ CBatteryAlarmDlg::CBatteryAlarmDlg(CWnd* pParent /*=NULL*/)
 	: CDialog(CBatteryAlarmDlg::IDD, pParent), 
 	m_bOnBattery(false), m_nBatteryPower(100),
 	m_hPowerSchemeNotify(NULL), m_hPowerSourceNotify(NULL),
-	m_hBatteryPowerNotify(NULL)
+	m_hBatteryPowerNotify(NULL),
+	m_bInOnTimer(false), m_bExitPending(false), m_bIsWindowAlive(false)
 {
+	ZeroMemory(&m_spsPower, sizeof(m_spsPower));
+	m_spsPower.ACLineStatus = 1; // assume AC until OnInitDialog reads the real status
 	m_iPowerChange = m_spsPower.ACLineStatus;
 	//{{AFX_DATA_INIT(CBatteryAlarmDlg)
 		// NOTE: the ClassWizard will add member initialization here
@@ -362,8 +365,17 @@ void CBatteryAlarmDlg::OnMinimize()
 
 }
 
-void CBatteryAlarmDlg::OnExit() 
+void CBatteryAlarmDlg::OnExit()
 {
+	// The menu command can be dispatched from the message pump inside
+	// pollEvent() (see OnTimer). Closing the SFML window there would crash,
+	// so OnTimer re-posts the command when it has returned.
+	if (m_bInOnTimer)
+	{
+		m_bExitPending = true;
+		return;
+	}
+
 	KillTimer(m_tPowerCheck.id);
 	if(m_sfwChangePowerMessage.isOpen())
 	{ 
@@ -464,6 +476,21 @@ UINT CBatteryAlarmDlg::OnPowerBroadcast(UINT nPowerEvent, LPARAM nEventData)
 
 void CBatteryAlarmDlg::OnTimer(UINT_PTR nIDEvent)
 {
+	// Re-entrance guard (this was the cause of the crash after some time):
+	// sf::Window::pollEvent() internally runs PeekMessage(NULL, ...) +
+	// DispatchMessage for every message of the thread, so a WM_TIMER for this
+	// dialog can be dispatched *inside* pollEvent(). The nested OnTimer() then
+	// called m_sfwChangePowerMessage.close(), which deletes SFML's window
+	// implementation while the outer pollEvent() is still using it -> access
+	// violation in sfml-window(-d)-2.dll. The same nesting happens inside the
+	// modal loop of a MessageBox shown from here. Skip nested calls; the timer
+	// fires again shortly anyway.
+	if (m_bInOnTimer)
+	{
+		return;
+	}
+	m_bInOnTimer = true;
+
 	if (nIDEvent == m_tPowerCheck.id)
 	{
 
@@ -510,7 +537,10 @@ void CBatteryAlarmDlg::OnTimer(UINT_PTR nIDEvent)
 	}
 
 
-	if (nIDEvent = m_tWindowRefresh.id)
+	// Runs on every timer tick (both timers), as it did before: polls the
+	// warning window and closes it when needed. Note: this used to be written
+	// as "if (nIDEvent = m_tWindowRefresh.id)" (assignment, always true), which
+	// also passed the wrong id to CDialog::OnTimer below.
 	{
 		if (m_bIsWindowAlive)
 		{
@@ -537,8 +567,16 @@ void CBatteryAlarmDlg::OnTimer(UINT_PTR nIDEvent)
 			if (!m_bIsWindowAlive || m_spsPower.ACLineStatus == 1)
 			{
 				m_sfwChangePowerMessage.close();
+				m_bIsWindowAlive = false;
 			}
 		}
+	}
+
+	m_bInOnTimer = false;
+	if (m_bExitPending)
+	{
+		m_bExitPending = false;
+		PostMessage(WM_COMMAND, IDM_EXIT);
 	}
 	CDialog::OnTimer(nIDEvent);
 }
