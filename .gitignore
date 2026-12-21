@@ -83,3 +83,14 @@ $RECYCLE.BIN/
 
 # ignore the folder with old projects
 Old_projects-NONWORKING/
+/.claude/
+/.claude/data/healthcare/documents/data.sqlite-shm
+/.claude/data/healthcare/documents/data.sqlite-wal
+/.claude/settings.local.json
+/.vs/
+/Debug/
+/ipch/
+/Release/
+/*.db
+/BatteryAlarm/.vs/
+/BatteryAlarm/Debug/
