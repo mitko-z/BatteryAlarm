@@ -36,8 +36,18 @@ The window closes on Esc / its X button, or by itself when AC comes back.
   `E:\Programs\SFML-2.3.2-windows-vc14-32-bit\SFML-2.3.2\{include,lib}`
   (`E:` is a `subst` of `C:\E Drive`). SFML 2.3.2 sources: `E:\Programs\SFML-2.3.2-sources`.
 - Debug links `sfml-*-d.lib`, Release links `sfml-*.lib`.
-- Output goes to `BatteryAlarm\Debug\` / `BatteryAlarm\Release\` (git-ignored, deleted in
-  the Dec 2026 cleanup). Copy the DLLs, wav and png next to the exe, or run with that folder as CWD.
+- Output goes to `BatteryAlarm\Debug\` / `BatteryAlarm\Release\`. A post-build step copies the
+  SFML DLLs (`-d` ones for Debug), `openal32.dll`, `warning-message-2.wav` and
+  `ChagePowerMessage.png` there, so the exe runs from its own folder.
+- Startup (since 2026-12-27): per-user shortcut
+  `%APPDATA%\Microsoft\Windows\Start Menu\Programs\Startup\BatteryAlarm.exe - Shortcut.lnk`
+  -> `E:\programirane\BatteryAlarm\BatteryAlarm\Debug\BatteryAlarm.exe` (Start in: same folder).
+  The older all-users shortcut `C:\ProgramData\Microsoft\Windows\Start Menu\Programs\StartUp\BatteryAlarm.exe - Shortcut.lnk`
+  pointed to the 2019 build `E:\programirane\BatteryAlarm\Debug\BatteryAlarm.exe` (Start in:
+  `E:\programirane\BatteryAlarm\Debug`); that exe was renamed to `BatteryAlarm-2019-old.exe`.
+  Editing/deleting the all-users shortcut needs admin.
+- The Dec 22-25 2026 crashes were all the old 2019 exe (same `sfml-window-d-2.dll` +0x9ed5 crash),
+  not the fixed build. Check the faulting path/timestamp in the event log before assuming a new bug.
 - The machine has VS 2022 Community (v143) **without the MFC component**, so the project cannot
   be built until "C++ MFC for latest build tools (x86 & x64)" is installed (and v140 installed or
   the project retargeted to v143; SFML vc14 binaries are ABI-compatible with v141–v143).
