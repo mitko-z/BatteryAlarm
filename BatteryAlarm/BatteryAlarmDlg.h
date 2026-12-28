@@ -67,6 +67,11 @@ protected:
 	bool m_bInOnTimer;
 	bool m_bExitPending; // Exit was chosen while OnTimer was running
 
+	// diagnostics
+	bool m_bInTray;            // the tray icon is shown (after "Minimize to tray")
+	DWORD m_dwLastHeartbeat;   // GetTickCount() of the last heartbeat log line
+	void LogHeartbeat(const char* reason);
+
 	// sounds
 	sf::SoundBuffer m_sfsbWarningMessageBuffer;
 	sf::Sound m_sfsWarningMessageSound;
@@ -96,6 +101,18 @@ protected:
 public:
 	afx_msg UINT OnPowerBroadcast(UINT nPowerEvent, LPARAM nEventData);
 	afx_msg void OnTimer(UINT_PTR nIDEvent);
+
+protected:
+	// Enter and Esc on the dialog used to end it, which quit the whole app
+	// without any trace. They are overridden so that only the tray menu's
+	// Exit can quit.
+	virtual void OnOK();
+	virtual void OnCancel();
+	afx_msg void OnClose();
+	afx_msg void OnDestroy();
+	afx_msg BOOL OnQueryEndSession();
+	afx_msg void OnEndSession(BOOL bEnding);
+	afx_msg LRESULT OnTaskbarCreated(WPARAM wParam, LPARAM lParam);
 };
 
 //{{AFX_INSERT_LOCATION}}

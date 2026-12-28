@@ -5,6 +5,14 @@
 #include "BatteryAlarm.h"
 #include "BatteryAlarmDlg.h"
 
+#include <psapi.h>
+#pragma comment(lib, "psapi.lib")
+
+// Explorer broadcasts this when the taskbar is (re)created, e.g. after
+// explorer.exe restarts. Tray icons must be added again then, or the app
+// keeps running with no visible icon.
+static const UINT WM_TASKBAR_CREATED = RegisterWindowMessage(_T("TaskbarCreated"));
+
 #ifdef _DEBUG
 #define new DEBUG_NEW
 #undef THIS_FILE
@@ -64,8 +72,10 @@ CBatteryAlarmDlg::CBatteryAlarmDlg(CWnd* pParent /*=NULL*/)
 	m_bOnBattery(false), m_nBatteryPower(100),
 	m_hPowerSchemeNotify(NULL), m_hPowerSourceNotify(NULL),
 	m_hBatteryPowerNotify(NULL),
-	m_bInOnTimer(false), m_bExitPending(false), m_bIsWindowAlive(false)
+	m_bInOnTimer(false), m_bExitPending(false), m_bIsWindowAlive(false),
+	m_bInTray(false), m_dwLastHeartbeat(0)
 {
+	ZeroMemory(&m_TrayData, sizeof(m_TrayData));
 	ZeroMemory(&m_spsPower, sizeof(m_spsPower));
 	m_spsPower.ACLineStatus = 1; // assume AC until OnInitDialog reads the real status
 	m_iPowerChange = m_spsPower.ACLineStatus;
@@ -96,6 +106,11 @@ BEGIN_MESSAGE_MAP(CBatteryAlarmDlg, CDialog)
 	//}}AFX_MSG_MAP
 	ON_WM_POWERBROADCAST()
 	ON_WM_TIMER()
+	ON_WM_CLOSE()
+	ON_WM_DESTROY()
+	ON_WM_QUERYENDSESSION()
+	ON_WM_ENDSESSION()
+	ON_REGISTERED_MESSAGE(WM_TASKBAR_CREATED, OnTaskbarCreated)
 END_MESSAGE_MAP()
 
 /////////////////////////////////////////////////////////////////////////////
@@ -171,6 +186,10 @@ BOOL CBatteryAlarmDlg::OnInitDialog()
 	m_sfrChangePowerMessage.setPosition(0, 0);
 	m_sfrChangePowerMessage.setTexture(&m_sftChangePowerMessage);
 	m_bIsWindowAlive = false;
+
+	AppLog("Dialog ready. Power: ACLineStatus=%d, battery %d%%",
+		(int)m_spsPower.ACLineStatus, (int)m_spsPower.BatteryLifePercent);
+	LogHeartbeat("start");
 
 	return TRUE;  // return TRUE  unless you set the focus to a control
 }
@@ -348,16 +367,24 @@ void CBatteryAlarmDlg::OnMinimize()
 		BOOL bSuccess = FALSE;
 		BOOL BSus = FALSE;
 
-		BSus = m_menu.LoadMenu(IDR_MENU1);
+		// The menu is loaded only once: LoadMenu on an already loaded CMenu
+		// fails (and asserts in the Debug build).
+		BSus = (m_menu.GetSafeHmenu() != NULL) || m_menu.LoadMenu(IDR_MENU1);
 		if(!(BSus))
 			MessageBox("Unable to Load menu");
 
-		bSuccess = Shell_NotifyIcon(NIM_ADD, &m_TrayData);
+		bSuccess = m_bInTray ? Shell_NotifyIcon(NIM_MODIFY, &m_TrayData)
+		                     : Shell_NotifyIcon(NIM_ADD, &m_TrayData);
 
 		if(!(bSuccess))
+		{
+			AppLog("Minimize to tray: Shell_NotifyIcon failed, error %lu", GetLastError());
 			MessageBox("Unable to Set Tary Icon");
+		}
 		else
 		{
+			m_bInTray = true;
+			AppLog("Minimized to tray");
 			this->ShowWindow(SW_MINIMIZE);
 			this->ShowWindow(SW_HIDE);
 
@@ -372,10 +399,12 @@ void CBatteryAlarmDlg::OnExit()
 	// so OnTimer re-posts the command when it has returned.
 	if (m_bInOnTimer)
 	{
+		AppLog("Exit chosen from the tray menu while OnTimer runs; deferred");
 		m_bExitPending = true;
 		return;
 	}
 
+	AppLog("Exit chosen from the tray menu");
 	KillTimer(m_tPowerCheck.id);
 	if(m_sfwChangePowerMessage.isOpen())
 	{ 
@@ -383,8 +412,85 @@ void CBatteryAlarmDlg::OnExit()
 	}
 	KillTimer(m_tWindowRefresh.id);
 	Shell_NotifyIcon(NIM_DELETE, &m_TrayData);
-	DestroyWindow();
-	
+	m_bInTray = false;
+	// EndDialog (not DestroyWindow) is the right way to leave DoModal; it
+	// ends the modal loop, and MFC then destroys the window.
+	EndDialog(IDOK);
+}
+
+void CBatteryAlarmDlg::OnOK()
+{
+	// Enter pressed while the dialog has focus. Used to quit the app.
+	AppLog("Enter (IDOK) on the main dialog ignored");
+}
+
+void CBatteryAlarmDlg::OnCancel()
+{
+	// Esc, Alt+F4 or the X button. Used to quit the app; now it hides the
+	// dialog in the tray, where the menu's Exit quits.
+	AppLog("Esc / close (IDCANCEL) on the main dialog: minimizing to tray instead of quitting");
+	OnMinimize();
+}
+
+void CBatteryAlarmDlg::OnClose()
+{
+	AppLog("WM_CLOSE received by the main dialog");
+	CDialog::OnClose(); // ends up in OnCancel
+}
+
+void CBatteryAlarmDlg::OnDestroy()
+{
+	AppLog("Main dialog window destroyed");
+	if (m_bInTray)
+	{
+		Shell_NotifyIcon(NIM_DELETE, &m_TrayData);
+		m_bInTray = false;
+	}
+	CDialog::OnDestroy();
+}
+
+BOOL CBatteryAlarmDlg::OnQueryEndSession()
+{
+	AppLog("Windows asks to end the session (sign-out, restart or shutdown)");
+	return CDialog::OnQueryEndSession();
+}
+
+void CBatteryAlarmDlg::OnEndSession(BOOL bEnding)
+{
+	AppLog("Session ending: %s", bEnding ? "yes, the app will be closed by Windows" : "no, cancelled");
+	CDialog::OnEndSession(bEnding);
+}
+
+LRESULT CBatteryAlarmDlg::OnTaskbarCreated(WPARAM, LPARAM)
+{
+	AppLog("Taskbar was re-created (explorer.exe restarted)");
+	if (m_bInTray)
+	{
+		BOOL ok = Shell_NotifyIcon(NIM_ADD, &m_TrayData);
+		AppLog("Tray icon added again: %s", ok ? "ok" : "failed");
+	}
+	return 0;
+}
+
+void CBatteryAlarmDlg::LogHeartbeat(const char* reason)
+{
+	m_dwLastHeartbeat = GetTickCount();
+
+	PROCESS_MEMORY_COUNTERS_EX pmc;
+	ZeroMemory(&pmc, sizeof(pmc));
+	pmc.cb = sizeof(pmc);
+	GetProcessMemoryInfo(GetCurrentProcess(), (PROCESS_MEMORY_COUNTERS*)&pmc, sizeof(pmc));
+	DWORD handles = 0;
+	GetProcessHandleCount(GetCurrentProcess(), &handles);
+
+	AppLog("Heartbeat (%s): private %lu KB, working set %lu KB, handles %lu, GDI %lu, USER %lu, AC=%d, battery %d%%, warning window %s",
+		reason,
+		(unsigned long)(pmc.PrivateUsage / 1024), (unsigned long)(pmc.WorkingSetSize / 1024),
+		handles,
+		GetGuiResources(GetCurrentProcess(), GR_GDIOBJECTS),
+		GetGuiResources(GetCurrentProcess(), GR_USEROBJECTS),
+		(int)m_spsPower.ACLineStatus, (int)m_spsPower.BatteryLifePercent,
+		m_sfwChangePowerMessage.isOpen() ? "open" : "closed");
 }
 
 void CBatteryAlarmDlg::OnMenu1() 
@@ -406,6 +512,9 @@ UINT CBatteryAlarmDlg::OnPowerBroadcast(UINT nPowerEvent, LPARAM nEventData)
 		message = "Error: Could not get the system power status!";
 	}
 
+	AppLog("WM_POWERBROADCAST event 0x%X (4 = suspend, 7/0x12 = resume, 0x8013 = setting change), AC=%d",
+		nPowerEvent, (int)m_spsPower.ACLineStatus);
+
 	
 	if (PBT_POWERSETTINGCHANGE != nPowerEvent)
 	{
@@ -416,6 +525,7 @@ UINT CBatteryAlarmDlg::OnPowerBroadcast(UINT nPowerEvent, LPARAM nEventData)
 	{
 		message = "Warning! You just went on battery power.";
 		m_iPowerChange = 0;
+		AppLog("Went on battery (seen by WM_POWERBROADCAST); showing a message box");
 	}
 
 	if (m_spsPower.ACLineStatus == 1 & m_iPowerChange == 0)
@@ -508,6 +618,8 @@ void CBatteryAlarmDlg::OnTimer(UINT_PTR nIDEvent)
 		if (m_spsPower.ACLineStatus == 0 & m_iPowerChange == 1)
 		{
 			// message = "Warning! You just went on battery power.";
+			AppLog("Went on battery (battery %d%%): opening the warning window",
+				(int)m_spsPower.BatteryLifePercent);
 			if (!m_sfwChangePowerMessage.isOpen())
 			{
 				m_sfwChangePowerMessage.create
@@ -526,12 +638,22 @@ void CBatteryAlarmDlg::OnTimer(UINT_PTR nIDEvent)
 			m_iPowerChange = 0;
 			m_sfsWarningMessageSound.play();
 			m_bIsWindowAlive = true;
+			AppLog("Warning window %s, sound playing",
+				m_sfwChangePowerMessage.isOpen() ? "open" : "FAILED to open");
 			//MessageBox(message.c_str());
 		}
 
 		if (m_spsPower.ACLineStatus == 1 & m_iPowerChange == 0)
 		{
 			m_iPowerChange = 1;
+			AppLog("Back on AC power (battery %d%%)", (int)m_spsPower.BatteryLifePercent);
+		}
+
+		// One line every 30 minutes, so the log shows the app was alive and
+		// whether memory or handles grow over days.
+		if (GetTickCount() - m_dwLastHeartbeat >= 30 * 60 * 1000)
+		{
+			LogHeartbeat("every 30 min");
 		}
 
 	}
@@ -552,6 +674,8 @@ void CBatteryAlarmDlg::OnTimer(UINT_PTR nIDEvent)
 						(m_sfeEvent.type == sf::Event::KeyPressed && m_sfeEvent.key.code == sf::Keyboard::Escape)
 					)
 				{
+					AppLog("Warning window closed by the user (%s)",
+						m_sfeEvent.type == sf::Event::Closed ? "X button" : "Esc");
 					m_bIsWindowAlive = false;
 				}
 			}
@@ -566,6 +690,8 @@ void CBatteryAlarmDlg::OnTimer(UINT_PTR nIDEvent)
 		{
 			if (!m_bIsWindowAlive || m_spsPower.ACLineStatus == 1)
 			{
+				AppLog("Closing the warning window (%s)",
+					m_spsPower.ACLineStatus == 1 ? "AC power is back" : "closed by the user");
 				m_sfwChangePowerMessage.close();
 				m_bIsWindowAlive = false;
 			}

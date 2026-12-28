@@ -69,8 +69,21 @@ The window closes on Esc / its X button, or by itself when AC comes back.
   SFML + CRT in one process. Fixed to `sfml-window.lib`.
 - MessageBox calls inside `OnTimer`/`OnPowerBroadcast` start nested modal loops; timers keep
   firing inside them (now harmless for `OnTimer` thanks to the guard).
-- `OnMinimize` calls `m_menu.LoadMenu` and `NIM_ADD` each time; there is no "restore from
-  tray" path, so it is only meant to be pressed once.
+- **App gone with no crash record (Dec 27-28 2026).** The new build stopped overnight with
+  no WER report, no dump in `C:\CrashDumps` (LocalDumps was on), no reboot, sign-out or
+  Defender action in the logs. So the process most likely ended normally. The silent normal
+  exits were: Enter (IDOK) or Esc / X / Alt+F4 / WM_CLOSE (IDCANCEL) on the main dialog, which
+  end `DoModal` and quit the app. Now `OnOK` does nothing and `OnCancel` minimizes to tray;
+  only the tray menu's Exit quits. Not proven which key did it; the log below will show.
+- **Log file:** `BatteryAlarm.log` next to the exe (rolls to `.log.old` past 1 MB). It records
+  start (exe path, build time), power changes, warning window open/close and why, suspend/
+  resume, every exit path, session end, explorer restarts, a heartbeat every 30 min with memory
+  and handle counts, and last words for unhandled exceptions, `terminate`, `abort`, pure call
+  and invalid CRT parameters. If the app vanishes and the last line is a normal heartbeat with
+  nothing after it, it was killed from outside (e.g. Task Manager) or died without any handler
+  running.
+- `OnMinimize` loads the menu once and re-adds the tray icon if explorer.exe restarts
+  (`TaskbarCreated`). There is still no "restore from tray" path.
 - Tray tooltip is "My Icon" and `IDM_MENU1` is a placeholder (from the TrayMin sample it was based on).
 
 ## Testing the crash fix
