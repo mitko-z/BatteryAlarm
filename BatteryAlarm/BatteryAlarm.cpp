@@ -194,6 +194,11 @@ BOOL CBatteryAlarmApp::InitInstance()
 		AppLog("==== Started: %s (%s build of %s %s)", exePath, config, __DATE__, __TIME__);
 	}
 
+	// If an installer (Restart Manager) or a Windows Update restart closes the
+	// app, Windows starts it again afterwards. Needs 60 s of uptime to apply.
+	HRESULT hrRestart = RegisterApplicationRestart(L"", 0);
+	AppLog("RegisterApplicationRestart: %s", SUCCEEDED(hrRestart) ? "ok" : "failed");
+
 	AfxEnableControlContainer();
 
 	// Standard initialization

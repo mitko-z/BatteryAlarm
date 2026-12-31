@@ -451,7 +451,11 @@ void CBatteryAlarmDlg::OnDestroy()
 
 BOOL CBatteryAlarmDlg::OnQueryEndSession()
 {
-	AppLog("Windows asks to end the session (sign-out, restart or shutdown)");
+	const MSG* msg = GetCurrentMessage();
+	LPARAM reason = (msg != NULL) ? msg->lParam : 0;
+	AppLog("Windows asks to end the session, lParam=0x%IX (%s)", (size_t)reason,
+		(reason & ENDSESSION_CLOSEAPP) ? "an installer / Restart Manager wants this app closed" :
+		(reason & ENDSESSION_LOGOFF) ? "sign-out" : "restart or shutdown");
 	return CDialog::OnQueryEndSession();
 }
 

@@ -82,6 +82,15 @@ The window closes on Esc / its X button, or by itself when AC comes back.
   and invalid CRT parameters. If the app vanishes and the last line is a normal heartbeat with
   nothing after it, it was killed from outside (e.g. Task Manager) or died without any handler
   running.
+- **Found (Dec 31 2026): the app was closed by the Claude desktop app's auto-update.** The log
+  ended on Dec 30 03:05:09 with WM_QUERYENDSESSION and nothing after it, during a Restart
+  Manager session while the Claude app (MSIX) updated itself (03:00-03:05). The Dec 27-28 stop
+  matches a Claude update too (Dec 28 05:43-05:54). Both runs were started from a shell inside
+  the Claude app, so they lived in its process tree and were closed with it. Start the app
+  yourself (Startup shortcut / double-click), or from a script via
+  `explorer.exe "<shortcut>"`, never as a child of another app. The app now also calls
+  `RegisterApplicationRestart`, so Windows restarts it after an installer or update closes it,
+  and logs the WM_QUERYENDSESSION reason.
 - `OnMinimize` loads the menu once and re-adds the tray icon if explorer.exe restarts
   (`TaskbarCreated`). There is still no "restore from tray" path.
 - Tray tooltip is "My Icon" and `IDM_MENU1` is a placeholder (from the TrayMin sample it was based on).
