@@ -14,6 +14,10 @@
 
 #include "resource.h"		// main symbols
 
+// Appends one time-stamped line to BatteryAlarm.log next to the exe.
+// The file is opened and closed on every call, so lines survive a hard kill.
+void AppLog(const char* format, ...);
+
 /////////////////////////////////////////////////////////////////////////////
 // CBatteryAlarmApp:
 // See BatteryAlarm.cpp for the implementation of this class
@@ -29,6 +33,7 @@ public:
 	//{{AFX_VIRTUAL(CBatteryAlarmApp)
 	public:
 	virtual BOOL InitInstance();
+	virtual int ExitInstance();
 	//}}AFX_VIRTUAL
 
 // Implementation

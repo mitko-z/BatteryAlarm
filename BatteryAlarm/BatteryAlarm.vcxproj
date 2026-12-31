@@ -92,6 +92,10 @@
       <AdditionalLibraryDirectories>E:\Programs\SFML-2.3.2-windows-vc14-32-bit\SFML-2.3.2\lib</AdditionalLibraryDirectories>
       <AdditionalDependencies>sfml-audio.lib;sfml-graphics.lib;sfml-system.lib;sfml-window.lib;%(AdditionalDependencies)</AdditionalDependencies>
     </Link>
+    <PostBuildEvent>
+      <Message>Copy SFML/OpenAL DLLs, sound and image next to the exe</Message>
+      <Command>for %%f in ("$(ProjectDir)sfml-audio-2.dll" "$(ProjectDir)sfml-graphics-2.dll" "$(ProjectDir)sfml-system-2.dll" "$(ProjectDir)sfml-window-2.dll" "$(ProjectDir)openal32.dll" "$(ProjectDir)warning-message-2.wav" "$(ProjectDir)ChagePowerMessage.png") do xcopy /y /d /q %%f "$(OutDir)" || exit /b 1</Command>
+    </PostBuildEvent>
   </ItemDefinitionGroup>
   <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Debug|Win32'">
     <ClCompile>
@@ -136,6 +140,10 @@
       <AdditionalLibraryDirectories>E:\Programs\SFML-2.3.2-windows-vc14-32-bit\SFML-2.3.2\lib</AdditionalLibraryDirectories>
       <AdditionalDependencies>sfml-audio-d.lib;sfml-graphics-d.lib;sfml-system-d.lib;sfml-window-d.lib;%(AdditionalDependencies)</AdditionalDependencies>
     </Link>
+    <PostBuildEvent>
+      <Message>Copy SFML/OpenAL DLLs, sound and image next to the exe</Message>
+      <Command>for %%f in ("$(ProjectDir)sfml-audio-d-2.dll" "$(ProjectDir)sfml-graphics-d-2.dll" "$(ProjectDir)sfml-system-d-2.dll" "$(ProjectDir)sfml-window-d-2.dll" "$(ProjectDir)openal32.dll" "$(ProjectDir)warning-message-2.wav" "$(ProjectDir)ChagePowerMessage.png") do xcopy /y /d /q %%f "$(OutDir)" || exit /b 1</Command>
+    </PostBuildEvent>
   </ItemDefinitionGroup>
   <ItemGroup>
     <ClCompile Include="StdAfx.cpp">
